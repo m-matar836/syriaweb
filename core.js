@@ -164,7 +164,7 @@ async function forceLogout(message) {
     navigateTo('login');
 }
 
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyiFDV5D3De3l1qTACF3TpvqcL5JxLOW4mk5Z0IHM_S73ufnOXCWAqG-QXw_hMOj_2z/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzggbUhCxL9Ch5-Ey-Gv_F96XHCpsjDIDh-qV5nJ9DtHoGpwTdvCC7GEGTt2bcfjQdU/exec";
 const CACHE_DURATION_MINUTES = 1440;
 // V70: مسودّات المستخدم مربوطة بهويته. لو بقيت بمفتاح واحد لصاحب الجلسة
 // السابقة استعاد مستخدمٌ آخر مسودّة غيره (أو النقطة الأخيرة التي اختارها).
@@ -1338,7 +1338,11 @@ function navigateTo(route) {
 
 // الشاشة الرئيسية المناسبة للجلسة الحالية (المروج = الدوام، البقية = التقارير).
 function navigateHome() {
-    navigateTo(isPromoterAccount(getStoredUser()) ? 'attendance' : 'reports');
+    if (isPromoterAccount(getStoredUser())) {
+        window.open('https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest', '_blank');
+        return;
+    }
+    navigateTo('reports');
 }
 
 function hideAppSplash() {
@@ -1422,7 +1426,10 @@ function activateRoute() {
     // المروج مسموح له بالدوام والسلف المالية فقط.
     if (!user && route !== 'login') route = 'login';
     else if (user && route === 'login') { navigateHome(); return; }
-    else if (user && isPromoterAccount(user) && route !== 'attendance' && route !== 'salary') { navigateTo('attendance'); return; }
+    else if (user && isPromoterAccount(user)) {
+    window.open('https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest', '_blank');
+    return;
+}
     // V68: شاشة إدارة المستخدمين للإداري (admin) فقط.
     else if (user && String(user.role || '').trim().toLowerCase() !== 'admin' && route === 'users') { navigateHome(); return; }
     // V69: التحليلات للمدير (manager) والإداري (admin) فقط — منع الدخول المباشر لغيرهم.

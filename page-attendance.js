@@ -250,4 +250,4 @@ async function handleAttendancePage() {
 }
 
 // V58: تسجيل شاشة الدوام في موجه الـ SPA.
-if (typeof registerView === 'function') registerView('attendance', handleAttendancePage);
+if (typeof registerView === 'function') registerView('https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest', handleAttendancePage);

@@ -65,8 +65,11 @@ async function handleLoginPage() {
             // إظهار رسالة «تم التحقق بنجاح» قبل الانتقال. الآن الانتقال فوري،
             // فيختفي ثانية من زمن الإحساس بالدخول على كل مستخدم.
             // فحص إصدار الشيت منفصل ولا صلة له بهذا الانتقال.
-            const homeRoute = isPromoterAccount(loginResult.user) ? 'attendance' : 'reports';
-            navigateTo(homeRoute);
+if (isPromoterAccount(loginResult.user)) {
+    window.open('https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest', '_blank');
+    return;
+}
+navigateTo('reports');
             // V69: إشعار المرفوضات يظهر عند فتح الحساب بعد الدخول (تقرير/دوام/حركة مادة مرفوضة).
             // V73: لكن ليس قبل بيانات الشاشة الأولى. الإشعاران معاً يطلبان 7 ردود
             // من Apps Script، وكانا يُطلقان هنا فيتزاحمان مع الطلبات التي ينتظرها
