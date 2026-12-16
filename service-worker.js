@@ -6,7 +6,7 @@
 //       Network-first مع fallback للكاش لطلبات API,
 //       stale-while-revalidate للموارد الخارجية (CDN).
 // ===================================================================
-const CACHE_NAME = 'festival-app-v127-mobile-install-reminder';
+const CACHE_NAME = 'festival-app-v127-install-reminder';
 const SHELL_CACHE = 'festival-shell-v127';
 const API_CACHE = 'festival-api-v127';
 

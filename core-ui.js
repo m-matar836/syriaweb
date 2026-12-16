@@ -29,88 +29,96 @@ function initDarkMode() {
 //                     PWA INSTALL PROMPT
 // ===================================================================
 let deferredInstallPrompt = null;
-let pwaInstallBannerBound = false;
+let pwaInstallInitDone = false;
 
-function isPwaAlreadyInstalled() {
+function isPwaRunningInstalled() {
     return window.matchMedia('(display-mode: standalone)').matches ||
         window.navigator.standalone === true;
 }
 
-function isMobileInstallDevice() {
-    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        (navigator.userAgentData && navigator.userAgentData.mobile === true);
+function isPwaMobileBrowser() {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+        !!(navigator.userAgentData && navigator.userAgentData.mobile);
 }
 
-function getPwaInstallInstructions() {
+function getPwaManualInstallHelp() {
     const ua = navigator.userAgent || '';
     if (/iPhone|iPad|iPod/i.test(ua)) {
-        return 'على iPhone أو iPad: اضغط زر المشاركة في Safari، ثم اختر «إضافة إلى الشاشة الرئيسية»، وبعدها اضغط «إضافة».';
+        return 'للتثبيت على iPhone: اضغط زر المشاركة في Safari، ثم اختر «إضافة إلى الشاشة الرئيسية»، وبعدها اضغط «إضافة».';
     }
     if (/Android/i.test(ua)) {
-        return 'على Android: افتح قائمة المتصفح ⋮ ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». إذا ظهر زر «تثبيت» هنا فاضغطه مباشرة.';
+        return 'للتثبيت على Android: افتح قائمة المتصفح (⋮) ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
     }
-    return 'افتح قائمة المتصفح وابحث عن «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
+    return 'افتح قائمة المتصفح واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
 }
 
 function showPwaInstallBanner() {
-    if (!isMobileInstallDevice() || isPwaAlreadyInstalled()) return;
+    if (!isPwaMobileBrowser() || isPwaRunningInstalled()) return;
     if (!document.body || document.getElementById('installBanner')) return;
-    // لا نعتمد على وجود شريط التنقل؛ فقد يصل حدث التثبيت قبل اكتمال رسم واجهة التطبيق.
-    if (sessionStorage.getItem('installBannerShown')) return;
+
+    // يظهر مرة في الجلسة، ويعود في جلسة/زيارة جديدة ما لم يكن التطبيق مثبتاً.
+    try {
+        if (sessionStorage.getItem('installBannerDismissed') === '1' ||
+            sessionStorage.getItem('installBannerShown') === '1') return;
+    } catch (e) {}
 
     const banner = document.createElement('div');
     banner.id = 'installBanner';
     banner.setAttribute('role', 'region');
     banner.setAttribute('aria-label', 'تثبيت لوحة التحكم');
-    banner.innerHTML = `<span class="install-icon"><i class="fa-solid fa-mobile-screen-button"></i></span>
+    banner.innerHTML = `
+        <span class="install-icon"><i class="fa-solid fa-mobile-screen-button"></i></span>
         <div style="flex:1;min-width:0;">
-          <div style="font-weight:700;font-size:.95rem;">ثبّت لوحة التحكم على جهازك</div>
-          <div class="small text-muted">وصول أسرع من الشاشة الرئيسية، مع إمكانية استخدامها دون إنترنت.</div>
+            <div style="font-weight:700;font-size:.95rem;">ثبّت لوحة التحكم على جهازك</div>
+            <div class="small text-muted">وصول أسرع من الشاشة الرئيسية، مع إمكانية استخدامها دون إنترنت.</div>
         </div>
-        <button id="installConfirmBtn" class="btn btn-sm btn-primary">تثبيت</button>
-        <button id="installCloseBtn" class="btn btn-sm btn-outline-secondary" aria-label="إغلاق"><i class="fa-solid fa-xmark"></i></button>`;
+        <button id="installConfirmBtn" class="btn btn-sm btn-primary" type="button">تثبيت</button>
+        <button id="installCloseBtn" class="btn btn-sm btn-outline-secondary" type="button" aria-label="إغلاق"><i class="fa-solid fa-xmark"></i></button>`;
     document.body.appendChild(banner);
-    sessionStorage.setItem('installBannerShown', '1');
+    try { sessionStorage.setItem('installBannerShown', '1'); } catch (e) {}
 
-    const installButton = banner.querySelector('#installConfirmBtn');
-    const closeButton = banner.querySelector('#installCloseBtn');
+    const closeBanner = () => {
+        try { sessionStorage.setItem('installBannerDismissed', '1'); } catch (e) {}
+        banner.remove();
+    };
+    banner.querySelector('#installCloseBtn').addEventListener('click', closeBanner);
 
-    closeButton.addEventListener('click', () => banner.remove());
-    installButton.addEventListener('click', async () => {
+    banner.querySelector('#installConfirmBtn').addEventListener('click', async () => {
         if (deferredInstallPrompt) {
             const promptEvent = deferredInstallPrompt;
             deferredInstallPrompt = null;
             try {
-                promptEvent.prompt();
+                await promptEvent.prompt();
                 await promptEvent.userChoice;
             } catch (err) {
-                console.warn('PWA install prompt was not completed:', err);
+                console.warn('PWA install prompt could not be opened:', err);
             }
             banner.remove();
             return;
         }
-        // iOS وبعض متصفحات Android لا تدعم beforeinstallprompt؛ نعرض طريقة الإضافة اليدوية.
-        const instructions = getPwaInstallInstructions();
+
+        // iOS لا يرسل beforeinstallprompt، وبعض نسخ المتصفحات لا ترسله أيضاً.
         let help = banner.querySelector('.install-help');
         if (!help) {
             help = document.createElement('div');
             help.className = 'install-help small';
-            help.style.cssText = 'flex-basis:100%;padding:8px 4px 2px;line-height:1.7;';
+            help.style.cssText = 'flex-basis:100%;padding:8px 4px 2px;line-height:1.8;text-align:right;';
             banner.appendChild(help);
         }
-        help.textContent = instructions;
-        installButton.textContent = 'عرض طريقة التثبيت';
+        help.textContent = getPwaManualInstallHelp();
+        const button = banner.querySelector('#installConfirmBtn');
+        button.textContent = 'طريقة التثبيت';
     });
 }
 
 function initPwaInstall() {
-    if (pwaInstallBannerBound) return;
-    pwaInstallBannerBound = true;
+    if (pwaInstallInitDone) return;
+    pwaInstallInitDone = true;
 
+    // تسجيل الحدث أولاً؛ قد يصل قبل أو بعد ظهور بطاقة التذكير.
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredInstallPrompt = e;
-        // إذا كان التذكير قد ظهر بالفعل، يصبح زرّه قادراً على تشغيل التثبيت مباشرة.
         const button = document.querySelector('#installConfirmBtn');
         if (button) button.textContent = 'تثبيت الآن';
     });
@@ -119,16 +127,14 @@ function initPwaInstall() {
         deferredInstallPrompt = null;
         const banner = document.getElementById('installBanner');
         if (banner) banner.remove();
-        try { localStorage.setItem('pwaInstalled', '1'); } catch (e) {}
     });
 
-    try {
-        if (localStorage.getItem('pwaInstalled') === '1' && isPwaAlreadyInstalled()) return;
-    } catch (e) {}
+    if (isPwaRunningInstalled()) return;
 
-    // مهلة قصيرة للسماح بتهيئة واجهة الصفحة، دون ربط التذكير بوجود navbar.
-    window.setTimeout(showPwaInstallBanner, 700);
+    // لا نشترط beforeinstallprompt أو وجود navbar؛ بطاقة التذكير تظهر أيضاً بصفحة الدخول.
+    window.setTimeout(showPwaInstallBanner, 900);
 }
+
 // ===================================================================
 //                     SESSION LOG (دفتر الجلسات)
 // ===================================================================
