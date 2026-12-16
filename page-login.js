@@ -15,6 +15,7 @@ async function handleLoginPage() {
         try {
             const loginResult = await apiPost('doLogin', { username, password, remember: rememberMe });
             if (loginResult.status !== 'success') throw new Error('Invalid credentials');
+            if (typeof authExpiryHandled !== 'undefined') authExpiryHandled = false;
 
             // V67: حفظ جلسة الدخول — تُرفق تلقائياً بكل طلب لاحق.
             if (typeof storeAppToken === 'function') storeAppToken(loginResult.token);
@@ -60,16 +61,12 @@ async function handleLoginPage() {
                     card.appendChild(notice);
                 }
             }
-            // V45/V46: حساب "user" ومنصبه "مروج" ينتقل للدوام، بقية الأدوار لشاشة التقارير.
-            // المهلة كانت ثانية كاملة وهي زمن ميت صاف: لا شيء ينتظرها سوى
-            // إظهار رسالة «تم التحقق بنجاح» قبل الانتقال. الآن الانتقال فوري،
-            // فيختفي ثانية من زمن الإحساس بالدخول على كل مستخدم.
-            // فحص إصدار الشيت منفصل ولا صلة له بهذا الانتقال.
-if (isPromoterAccount(loginResult.user)) {
-    window.open('https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest', '_blank');
-    return;
-}
-navigateTo('reports');
+            // الشاشة الأولى حسب الصلاحيات الفعلية فقط (بدون / قراءة / تعديل).
+            // لا نفتح صفحة غير ممنوحة حتى لو كان الدور الافتراضي يسمح بها.
+            const homeRoute = (typeof homeRouteForUser === 'function')
+                ? homeRouteForUser(loginResult.user)
+                : (isPromoterAccount(loginResult.user) ? 'attendance' : 'reports');
+            navigateTo(homeRoute);
             // V69: إشعار المرفوضات يظهر عند فتح الحساب بعد الدخول (تقرير/دوام/حركة مادة مرفوضة).
             // V73: لكن ليس قبل بيانات الشاشة الأولى. الإشعاران معاً يطلبان 7 ردود
             // من Apps Script، وكانا يُطلقان هنا فيتزاحمان مع الطلبات التي ينتظرها

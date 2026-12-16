@@ -28,6 +28,21 @@ async function handleSalaryPage() {
     const dateInput = document.getElementById('salDate');
     const employeeSelect = document.getElementById('salEmployee');
     const amountInput = document.getElementById('salAmount');
+    // عند التركيز/النقر: تحديد كامل قيمة السلفة لتسهيل التعديل السريع
+    if (amountInput && amountInput.dataset.selectAllBound !== '1') {
+        amountInput.dataset.selectAllBound = '1';
+        const selectAllAmount = () => {
+            try {
+                if (typeof amountInput.select === 'function') amountInput.select();
+                if (typeof amountInput.setSelectionRange === 'function') {
+                    const len = String(amountInput.value ?? '').length;
+                    amountInput.setSelectionRange(0, len);
+                }
+            } catch (e) {}
+        };
+        amountInput.addEventListener('focus', selectAllAmount);
+        amountInput.addEventListener('click', selectAllAmount);
+    }
     const typeSelect = document.getElementById('salType');
     const installmentsInput = document.getElementById('salInstallments');
     const installmentsWrap = document.getElementById('salInstallmentsWrap');
@@ -58,7 +73,7 @@ async function handleSalaryPage() {
     };
 
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const money = (n) => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const money = (n) => (typeof formatMoneyWithCurrency === 'function') ? formatMoneyWithCurrency(n, { minFrac: 0, maxFrac: 2 }) : ((Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ' + ((typeof getAppCurrencySymbol === 'function') ? getAppCurrencySymbol() : '$'));
 
     const currentUser = () => {
         try {
@@ -403,21 +418,31 @@ function renderTotals(advances) {
         if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري الحفظ...'; }
         salarySubmitInFlight = true;
         try {
-            const requestId = salaryRequestId();
-                        let result;
+            const clientRequestId = salaryRequestId();
+            const salPayload = editingAdvanceId ? {
+                id: editingAdvanceId,
+                rowIndex: editingRowIndex,
+                employeeId,
+                amount,
+                type,
+                notes,
+                date,
+                installments,
+                clientRequestId
+            } : { employeeId, amount, type, notes, date, installments, requestId: clientRequestId, clientRequestId };
+            if (!navigator.onLine && typeof queueAppActionOffline === 'function') {
+                const offlineAction = editingAdvanceId ? 'updateSalaryAdvance' : 'saveSalaryAdvance';
+                await queueAppActionOffline(offlineAction, salPayload, { summary: `سلفة ${date} (${amount})` });
+                notify('🔴 بدون إنترنت — تم حفظ السلفة محلياً وستُرسل تلقائياً عند عودة الاتصال.');
+                clearEditMode();
+                if (form) form.reset();
+                return;
+            }
+            let result;
             if (editingAdvanceId) {
-                result = await apiPost('updateSalaryAdvance', {
-                    id: editingAdvanceId,
-                    rowIndex: editingRowIndex,
-                    employeeId,
-                    amount,
-                    type,
-                    notes,
-                    date,
-                    installments
-                });
+                result = await apiPost('updateSalaryAdvance', salPayload);
             } else {
-                result = await apiPost('saveSalaryAdvance', { employeeId, amount, type, notes, date, installments, requestId });
+                result = await apiPost('saveSalaryAdvance', salPayload);
             }
             if (!result || result.status !== 'success') throw new Error(result?.message || 'تعذر الحفظ');
             notify(result.message || (editingAdvanceId ? 'تم تعديل السلفة بنجاح.' : 'تم حفظ السلفة بنجاح.'));
@@ -481,8 +506,8 @@ function renderTotals(advances) {
 
     window.addEventListener('spaViewRevisited', async (event) => {
         if (event?.detail?.route && event.detail.route !== 'salary') return;
-        await loadEmployees();
-        await loadHistory();
+        if (event.detail?.allowRefresh === false) return;
+        await Promise.allSettled([loadEmployees(), loadHistory()]);
     }, { signal });
 
     // V72: زر «تحديث البيانات» وتعديل الشيت ينتهيان في نفس الكاش، ولم تكن هذه
@@ -493,3 +518,16 @@ function renderTotals(advances) {
 }
 
 if (typeof registerView === 'function') registerView('salary', handleSalaryPage);
+
+
+window.addEventListener('hamwiCurrencyChanged', function(ev) {
+  try {
+    if (typeof applyCurrencyToDom === 'function') applyCurrencyToDom(ev && ev.detail && ev.detail.symbol);
+    if (typeof loadSalaryAdvances === 'function') loadSalaryAdvances();
+  } catch (e) {}
+});
+window.addEventListener('spaViewRevisited', function(ev) {
+  if (ev && ev.detail && ev.detail.route === 'salary' && ev.detail.allowRefresh !== false && typeof refreshCurrencyFromReportSettings === 'function') {
+    refreshCurrencyFromReportSettings();
+  }
+});

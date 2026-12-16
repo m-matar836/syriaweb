@@ -43,12 +43,12 @@ async function handleAttendancePage() {
     });
 
     const reviewAttendance = async (button, timestamp, username, status) => {
+        const original = button.innerHTML;
         try {
             const rejectReason = status === 'rejected' ? (prompt('سبب رفض سجل الدوام:') || '').trim() : '';
             if (status === 'rejected' && !rejectReason) { alert('يرجى كتابة سبب الرفض.'); return; }
             if (status === 'approved' && !confirm('اعتماد سجل الدوام هذا؟')) return;
             button.disabled = true;
-            const original = button.innerHTML;
             button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
             const result = await apiPost('approveAttendance', { timestamp, username, role: user.role || '', status, reason: rejectReason, approvedBy: user.name || '', approvedAt: new Date().toISOString() });
             if (!result || result.status !== 'success') throw new Error(result?.message || 'فشل العملية');
@@ -240,7 +240,7 @@ async function handleAttendancePage() {
     // V58: عند إعادة زيارة شاشة الدوام من قائمة التنقل نُعيد تحميل السجلات.
     window.addEventListener('spaViewRevisited', async (event) => {
         if (event.detail && event.detail.route !== 'attendance') return;
-        await load();
+        if (event.detail.allowRefresh !== false) await load();
     });
 
     // V67: بعد انتهاء تحديث شامل للبيانات نعيد تحميل سجل الدوام عند فتح الشاشة.
@@ -250,4 +250,4 @@ async function handleAttendancePage() {
 }
 
 // V58: تسجيل شاشة الدوام في موجه الـ SPA.
-if (typeof registerView === 'function') registerView('https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest', handleAttendancePage);
+if (typeof registerView === 'function') registerView('attendance', handleAttendancePage);

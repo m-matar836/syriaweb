@@ -117,7 +117,7 @@ const prPrintedAt = document.getElementById('prPrintedAt');
         return m ? `${m[3]}/${m[2]}/${m[1]}` : (dateKey || '—');
     };
 
-    const money = (n) => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const money = (n) => (typeof formatMoneyWithCurrency === 'function') ? formatMoneyWithCurrency(n, { minFrac: 0, maxFrac: 2 }) : ((Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ' + ((typeof getAppCurrencySymbol === 'function') ? getAppCurrencySymbol() : '$'));
 
     // يحوّل ISO القادم من Google Sheets إلى تاريخ/وقت محلي مقروء.
     function formatStamp(iso) {
@@ -450,14 +450,26 @@ async function submitHandler(e) {
             notify(`سيتم تجاهل ${skipped} سطر ناقص (المادة/البيان/السعر). أكمله أو احذفه ثم أعد الحفظ.`, true);
         }
 
+        const payload = {
+            date,
+            governorate,
+            items,
+            status: statusSelect?.value || EXP_STATUS_DRAFT_LABEL
+        };
+        if (!navigator.onLine && typeof queueAppActionOffline === 'function') {
+            await queueAppActionOffline('submitExpenses', payload, { summary: `مصروفات ${date}` });
+            localStorage.removeItem(expDraftKey());
+            try {
+                const dayCacheKey = typeof ownerScopedKey === 'function' ? ownerScopedKey(`expensesDay_${date}`) : `expensesDay_${date}`;
+                localStorage.setItem(dayCacheKey, JSON.stringify({ status: 'success', dateKey: date, exists: true, items: payload.items, total: payload.items.reduce((s, x) => s + (Number(x.price) || 0), 0), canEdit: true, meta: { governorate: payload.governorate, status: payload.status, offlinePending: true } }));
+            } catch (eCache) {}
+            if (draftStatus) draftStatus.textContent = 'محفوظ محلياً للمزامنة';
+            notify('🔴 بدون إنترنت — تم حفظ المصروفات محلياً وستُرسل تلقائياً عند عودة الاتصال.');
+            return;
+        }
         setFormBusy(true);
         try {
-            const result = await apiPost('submitExpenses', {
-                date,
-                governorate,
-                items,
-                status: statusSelect?.value || EXP_STATUS_DRAFT_LABEL
-            });
+            const result = await apiPost('submitExpenses', payload);
             if (!result || result.status !== 'success') throw new Error(result?.message || 'تعذر الحفظ');
             localStorage.removeItem(expDraftKey());
             if (draftStatus) draftStatus.textContent = '';
@@ -465,7 +477,14 @@ async function submitHandler(e) {
             await loadDay(true);
             await loadSheetsList();
         } catch (err) {
-            notify(`خطأ أثناء الحفظ: ${err.message || err}`, true);
+            if ((!navigator.onLine || /failed to fetch|network|offline/i.test(String(err?.message || ''))) && typeof queueAppActionOffline === 'function') {
+                await queueAppActionOffline('submitExpenses', payload, { summary: `مصروفات ${date}` });
+                localStorage.removeItem(expDraftKey());
+                if (draftStatus) draftStatus.textContent = 'محفوظ محلياً للمزامنة';
+                notify('🔴 تم حفظ المصروفات محلياً وستُزامن تلقائياً عند عودة الاتصال.');
+            } else {
+                notify(`خطأ أثناء الحفظ: ${err.message || err}`, true);
+            }
         } finally {
             setFormBusy(false);
         }
@@ -586,6 +605,22 @@ async function submitHandler(e) {
             await loadDay(true);
         } catch (e) {
             notify(`تعذر الاعتماد: ${e.message || e}`, true);
+        }
+    }
+
+    async function rejectSheetHandler(dateKey) {
+        const input = window.prompt(`سبب رفض ورقة «${dateKey}»:`);
+        if (input === null) return;
+        const reason = input.trim();
+        if (!reason) { notify('يرجى كتابة سبب الرفض.', true); return; }
+        try {
+            const result = await apiPost('rejectExpenses', { date: dateKey, reason });
+            if (!result || result.status !== 'success') throw new Error(result?.message || 'تعذر الرفض');
+            notify(result.message || 'تم رفض الورقة.');
+            await loadSheetsList();
+            await loadDay(true);
+        } catch (e) {
+            notify(`تعذر الرفض: ${e.message || e}`, true);
         }
     }
 
@@ -715,8 +750,8 @@ async function submitHandler(e) {
             <tbody>${itemsHtml}</tbody>
         </table>
         <div class="exp-print-total-row">
-            <span class="exp-print-total-label">الإجمالي</span>
-            <span class="exp-print-total-words">${esc2(amountInArabicWords(total))} ل.س</span>
+            <span class="exp-print-total-label">الإجمالي (${esc2((typeof getAppCurrencySymbol === 'function') ? getAppCurrencySymbol() : '$')})</span>
+            <span class="exp-print-total-words">${esc2(amountInArabicWords(total))} ${esc2((typeof getAppCurrencySymbol === 'function') ? getAppCurrencySymbol() : '$')}</span>
             <span class="exp-print-total-value">${esc2(money(total))}</span></br>
             </div>
             <div class="exp-print-total-row">
@@ -805,7 +840,9 @@ async function submitHandler(e) {
 
     // العودة إلى الصفحة بعد التنقّل: حدّث قائمة الأوراق للمدير فقط.
     // (المُنشِّط يعمل مرة واحدة لكل جلسة، فتسجيل المستمع كافٍ.)
-    if (canManageSheets()) window.addEventListener('spaViewRevisited', loadSheetsList);
+    if (canManageSheets()) window.addEventListener('spaViewRevisited', event => {
+        if (event.detail?.route === 'expenses' && event.detail.allowRefresh !== false) loadSheetsList();
+    });
 
     // V72: تعديل الشيت وزر «تحديث البيانات» ينتهيان في نفس الكاش، وقبل V72 لم
     // تكن هذه الشاشة تستمع لهما — فكان الكاش يُحدَّث وهذه الشاشة لا تعرضه.
@@ -840,3 +877,17 @@ async function submitHandler(e) {
 }
 
 if (typeof registerView === 'function') registerView('expenses', handleExpensesPage);
+
+
+window.addEventListener('hamwiCurrencyChanged', function(ev) {
+  try {
+    if (typeof applyCurrencyToDom === 'function') applyCurrencyToDom(ev && ev.detail && ev.detail.symbol);
+    if (typeof updateTotals === 'function') updateTotals();
+    if (typeof loadExpensesList === 'function') loadExpensesList();
+  } catch (e) {}
+});
+window.addEventListener('spaViewRevisited', function(ev) {
+  if (ev && ev.detail && ev.detail.route === 'expenses' && ev.detail.allowRefresh !== false && typeof refreshCurrencyFromReportSettings === 'function') {
+    refreshCurrencyFromReportSettings();
+  }
+});

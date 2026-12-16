@@ -172,7 +172,7 @@ const buildPaymentMethodOptions = (selected = '') => {
     };
     window.addEventListener('appDataRefreshed', refreshPaymentMethods);
     window.addEventListener('spaViewRevisited', event => {
-        if (event?.detail?.route === 'reports') refreshPaymentMethods();
+        if (event?.detail?.route === 'reports' && event.detail.allowRefresh !== false) refreshPaymentMethods();
     });
     // أسعار المستخدم محفوظة منفصلة عن Products المشتركة. نقرأ كاش صاحب الحساب
     // فوراً ثم نحدّثه من الخادم بالتوازي مع تحميل بيانات الصفحة الأساسية.
@@ -274,7 +274,7 @@ const buildPaymentMethodOptions = (selected = '') => {
     form.style.display = 'block';
     setupLocationAddButtons(DB);
 
-    const reportForm = document.getElementById('reportForm'), governorateSelect = document.getElementById('governorate'), regionSelect = document.getElementById('region'), marketSelect = document.getElementById('market_name'), campaignSelect = document.getElementById('campaign'), salesTableBody = document.getElementById('sales-table-body'), salesCard = document.getElementById('salesCard'), expensesTableBody = document.getElementById('expenses-table-body'), addSaleRowBtn = document.getElementById('add-sale-row'), addExpenseRowBtn = document.getElementById('add-expense-row'), mainSubmitBtn = document.querySelector('.main-submit-btn'), supervisorInput = document.getElementById('supervisor'), submitAndAddAnotherBtn = document.getElementById('submitAndAddAnotherBtn');
+    const reportForm = document.getElementById('reportForm'), governorateSelect = document.getElementById('governorate'), regionSelect = document.getElementById('region'), marketSelect = document.getElementById('market_name'), campaignSelect = document.getElementById('campaign'), salesTableBody = document.getElementById('sales-table-body'), salesCard = document.getElementById('salesCard'), expensesTableBody = document.getElementById('expenses-table-body'), addSaleRowBtn = document.getElementById('add-sale-row'), addExpenseRowBtn = document.getElementById('add-expense-row'), mainSubmitBtn = document.getElementById('mainReportSubmitBtn') || document.querySelector('.main-submit-btn'), supervisorInput = document.getElementById('supervisor'), submitAndAddAnotherBtn = document.getElementById('submitAndAddAnotherBtn');
     const competitorSalesCard = document.getElementById('competitorSalesCard'), competitorSalesTableBody = document.getElementById('competitor-sales-table-body'), addCompetitorSaleRowBtn = document.getElementById('add-competitor-sale-row'), competitorProductModal = new bootstrap.Modal(document.getElementById('competitorProductSelectionModal')), competitorProductSearchInput = document.getElementById('competitorProductSearchInput'), competitorProductSelectionTbody = document.querySelector('#competitorProductSelectionTable tbody'), addSelectedCompetitorProductsBtn = document.getElementById('addSelectedCompetitorProductsBtn');
     const productModal = new bootstrap.Modal(document.getElementById('productSelectionModal'));
     const productSearchInput = document.getElementById('productSearchInput');
@@ -1043,7 +1043,8 @@ expenses: Array.from(expensesTableBody.querySelectorAll('tr')).map(r => ({
             found.category = Array.from(mergedCats).join('، ');
             if (!normalizeBarcode(found.barcode) && normalizeBarcode(p.barcode)) found.barcode = p.barcode;
             if (!Number(found.price) && Number(p.price)) found.price = Number(p.price);
-            if (!normalizeCategory(found.company) && normalizeCategory(p.company)) found.company = p.company;
+            if (!normalizeCategory(found.company) && normalizeCategory(p.company || p.manufacturer)) found.company = p.company || p.manufacturer;
+            if (!Number(found.weightGrams) && Number(p.weightGrams)) found.weightGrams = Number(p.weightGrams);
         });
         return Array.from(merged.values());
     };
@@ -1061,7 +1062,6 @@ expenses: Array.from(expensesTableBody.querySelectorAll('tr')).map(r => ({
     // بدل ترك المستخدم أمام قائمة فارغة.
     const pickByCategory = (predicate) => {
         const products = getCampaignProducts();
-        if (isAggregateCampaign(campaignSelect.value)) return products;
         const matched = products.filter(p => predicate(p.category));
         return matched.length ? matched : products;
     };
@@ -1221,15 +1221,6 @@ expenses: Array.from(expensesTableBody.querySelectorAll('tr')).map(r => ({
         }
         lastSalesBarcode = barcode;
         lastSalesBarcodeAt = now;
-
-        if (!campaignSelect.value) {
-            status.textContent = 'يرجى اختيار نوع الحملة أولاً.';
-            status.className = 'small mt-2 text-danger';
-            showToast('يرجى اختيار نوع الحملة أولاً.', true);
-            playScanBeep(false);
-            focusBarcodeInput();
-            return false;
-        }
 
         const product = findProductByBarcode(barcode);
         if (!product) {
@@ -1718,10 +1709,33 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
 
             spawnConfetti();
 
+            const wasEdit = !!editId;
+            // بعد نجاح التعديل: أعد أزرار الإرسال العادية واخرج من وضع التعديل فوراً
+            if (wasEdit) {
+                try {
+                    editId = '';
+                    window.__spaPendingEditId = null;
+                    sessionStorage.removeItem(reportToEditKey());
+                    syncEditSubmitButton('<i class="fa-solid fa-paper-plane"></i> إرسال التقرير وإضافة آخر', false);
+                    if (submitAndAddAnotherBtn) {
+                        submitAndAddAnotherBtn.style.display = '';
+                        submitAndAddAnotherBtn.disabled = false;
+                    }
+                } catch (eEditUi) { console.warn(eEditUi); }
+                try {
+                    if (typeof refreshAppCache === 'function') {
+                        refreshAppCache({ silent: true, refreshReports: true }).catch(err => console.warn('cache refresh after edit:', err));
+                    } else {
+                        invalidateReportsCache();
+                        window.dispatchEvent(new CustomEvent('reportsCacheInvalidated'));
+                    }
+                } catch (eCache) { console.warn(eCache); }
+            }
+
             if (addAnother) {
-                showToast('تم حفظ التقرير السابق بنجاح.');
+                showToast(wasEdit ? 'تم تحديث التقرير بنجاح.' : 'تم حفظ التقرير السابق بنجاح.');
             } else {
-                if (!editId) {
+                if (!wasEdit) {
                     setSelectedPromoters([]);
                     if (promotersSelectionTbody) {
                         promotersSelectionTbody.querySelectorAll('.promoter-checkbox').forEach(cb => {
@@ -1729,10 +1743,10 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
                         });
                     }
                 }
-                document.querySelector('#successModal .fs-5').textContent = 'تم حفظ التقرير بنجاح!';
+                document.querySelector('#successModal .fs-5').textContent = wasEdit ? 'تم تحديث التقرير بنجاح!' : 'تم حفظ التقرير بنجاح!';
                 document.getElementById('success-spinner').style.display = 'none';
                 viewReportBtn.href = '#/history';
-                sessionStorage.setItem('spaScrollReportId', String(result.reportId));
+                sessionStorage.setItem('spaScrollReportId', String(result.reportId || result.id || ''));
                 viewReportBtn.classList.remove('disabled');
             }
         } catch (error) {
@@ -1838,7 +1852,7 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
             products.forEach(p => competitorProductSelectionTbody.insertAdjacentHTML('beforeend', `<tr><td><div class="form-check"><input class="form-check-input competitor-product-select-check" type="checkbox" value="${escapeHtml(p.name)}" style="pointer-events:none;"></div></td><td>${escapeHtml(p.name)}</td></tr>`));
         }
         competitorProductSearchInput.value = '';
-        competitorProductSearchInput.dispatchEvent(new Event('input'));
+        setupPickerFilters('competitor', competitorProductSelectionTbody, competitorProductSearchInput, products);
     };
 
     const addCompetitorProductByBarcode = (rawBarcode) => {
@@ -1879,31 +1893,108 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
         products.forEach(product => tbody.insertAdjacentHTML('beforeend', buildRow(product)));
     };
 
-    function populateProductSelectionModal(campaignName) {
+    // فلاتر محلية سريعة: الشركة المصنعة والوزن من بيانات Products المخزنة في الكاش.
+    const allMasterProducts = () => Object.values(DB.products || {}).flat()
+        .filter(p => p && p.name && !isCancelledProduct(p));
+    const productMetaByName = new Map();
+    allMasterProducts().forEach(p => {
+        const key = String(p.name || '').trim();
+        if (!key) return;
+        const previous = productMetaByName.get(key) || {};
+        productMetaByName.set(key, {
+            company: String(previous.company || p.company || p.manufacturer || '').trim(),
+            weightGrams: Number(previous.weightGrams || p.weightGrams || 0) || 0
+        });
+    });
+
+    const setupPickerFilters = (prefix, tbody, searchInput, products) => {
+        const wrap = document.getElementById(prefix + 'PickerFilters');
+        if (!wrap) return;
+        const companyWrap = wrap.querySelector('.picker-company-filters');
+        const weightSelect = document.getElementById(prefix + 'WeightFilter');
+        const meta = new Map();
+        (products || []).forEach(p => {
+            const name = String(p.name || '').trim();
+            const master = productMetaByName.get(name) || {};
+            meta.set(name, {
+                company: String(p.company || p.manufacturer || master.company || '').trim(),
+                weightGrams: Number(p.weightGrams || master.weightGrams || 0) || 0
+            });
+        });
+        // خيارات الشركة والأوزان مصدرها كامل ورقة Products، لا القائمة الحالية فقط.
+        const masterCompanies = allMasterProducts().map(p => String(p.company || p.manufacturer || '').trim());
+        const companies = [...new Set([...masterCompanies, ...[...meta.values()].map(x => x.company)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar'));
+        const masterWeights = allMasterProducts().map(p => Number(p.weightGrams || 0));
+        const weights = [...new Set([...masterWeights, ...[...meta.values()].map(x => x.weightGrams)].filter(x => x > 0))].sort((a,b)=>a-b);
+        let selectedCompany = '';
+        const renderCompanies = () => {
+            companyWrap.innerHTML = '';
+            const options = [{value:'', label:'كل الشركات'}, ...companies.map(x=>({value:x,label:x}))];
+            options.forEach(option => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-sm ' + (selectedCompany === option.value ? 'btn-primary' : 'btn-outline-secondary');
+                btn.textContent = option.label;
+                btn.setAttribute('aria-pressed', selectedCompany === option.value ? 'true' : 'false');
+                btn.addEventListener('click', () => { selectedCompany = option.value; renderCompanies(); apply(); });
+                companyWrap.appendChild(btn);
+            });
+        };
+        weightSelect.innerHTML = '<option value="">كل الأوزان</option><option value="__none">بدون وزن محدد</option>' +
+            weights.map(w=>`<option value="${w}">${w} غرام</option>`).join('');
+        const apply = () => {
+            const query = String(searchInput.value || '').trim().toLocaleLowerCase();
+            const selectedWeight = weightSelect.value;
+            Array.from(tbody.querySelectorAll('tr')).forEach(row => {
+                const name = String(row.cells[1]?.textContent || '');
+                const info = meta.get(name) || {company:'',weightGrams:0};
+                const companyOk = !selectedCompany || info.company === selectedCompany;
+                const weightOk = !selectedWeight || (selectedWeight === '__none' ? !info.weightGrams : info.weightGrams === Number(selectedWeight));
+                const searchOk = !query || name.toLocaleLowerCase().includes(query);
+                row.style.display = companyOk && weightOk && searchOk ? '' : 'none';
+            });
+        };
+        renderCompanies();
+        weightSelect.onchange = apply;
+        searchInput.oninput = apply;
+        apply();
+    };
+
+    function populateProductSelectionModal() {
         const products = getSaleProducts();
-        renderProductPicker(productSelectionTbody, products, product => `<tr><td><div class="form-check"><input class="form-check-input product-select-check" type="checkbox" value="${product.name}" data-price="${getSaleDisplayPrice(product)}" style="pointer-events: none;"></div></td><td>${product.name}</td></tr>`, 'لا توجد مواد في ورقة Products. تأكد من إدخال اسم المادة.');
-        productSearchInput.value = ''; productSearchInput.dispatchEvent(new Event('input'));
+        renderProductPicker(productSelectionTbody, products, product => `<tr><td><div class="form-check"><input class="form-check-input product-select-check" type="checkbox" value="${escapeHtml(product.name)}" data-price="${getSaleDisplayPrice(product)}" style="pointer-events: none;"></div></td><td>${escapeHtml(product.name)}</td></tr>`, 'لا توجد مواد بيعية في ورقة Products. تأكد من إدخال اسم المادة.');
+        productSearchInput.value = '';
+        setupPickerFilters('sale', productSelectionTbody, productSearchInput, products);
     }
-    addSaleRowBtn.addEventListener('click', () => { const c = campaignSelect.value; if (!c) { alert('يرجى اختيار نوع الحملة أولاً.'); return; } populateProductSelectionModal(c); productModal.show(); });
-    productSearchInput.addEventListener('input', () => { const s = productSearchInput.value.toLowerCase().trim(); productSelectionTbody.querySelectorAll('tr').forEach(r => { r.style.display = r.cells[1].textContent.toLowerCase().includes(s) ? '' : 'none'; }); });
+    addSaleRowBtn.addEventListener('click', () => { populateProductSelectionModal(); productModal.show(); });
     addSelectedProductsBtn.addEventListener('click', () => { productSelectionTbody.querySelectorAll('.product-select-check:checked').forEach(c => createSaleRow({ product: c.value, price: c.dataset.price, _refreshPriceOnLoad: true })); updateSaleTotals(); productModal.hide(); isFormDirty = true; saveFormState(); });
-    
-    function populateExpenseSelectionModal(campaignName) {
+
+    function populateExpenseSelectionModal() {
         const products = getTastingProducts();
-        renderProductPicker(expenseSelectionTbody, products, product => `<tr><td><div class="form-check"><input class="form-check-input expense-select-check" type="checkbox" value="${product.name}" style="pointer-events: none;"></div></td><td>${product.name}</td></tr>`, 'لا توجد مواد تذوق في ورقة Products. تأكد من إدخال اسم المادة.');
-        expenseSearchInput.value = ''; expenseSearchInput.dispatchEvent(new Event('input'));
+        renderProductPicker(expenseSelectionTbody, products, product => `<tr><td><div class="form-check"><input class="form-check-input expense-select-check" type="checkbox" value="${escapeHtml(product.name)}" style="pointer-events: none;"></div></td><td>${escapeHtml(product.name)}</td></tr>`, 'لا توجد مواد تذوق في ورقة Products. تأكد من إدخال اسم المادة.');
+        expenseSearchInput.value = '';
+        setupPickerFilters('expense', expenseSelectionTbody, expenseSearchInput, products);
     }
-    addExpenseRowBtn.addEventListener('click', () => { const c = campaignSelect.value; if (!c) { alert('يرجى اختيار نوع الحملة أولاً.'); return; } populateExpenseSelectionModal(c); expenseModal.show(); });
-    expenseSearchInput.addEventListener('input', () => { const s = expenseSearchInput.value.toLowerCase().trim(); expenseSelectionTbody.querySelectorAll('tr').forEach(r => { r.style.display = r.cells[1].textContent.toLowerCase().includes(s) ? '' : 'none'; }); });
+    addExpenseRowBtn.addEventListener('click', () => { populateExpenseSelectionModal(); expenseModal.show(); });
     addSelectedExpensesBtn.addEventListener('click', () => { expenseSelectionTbody.querySelectorAll('.expense-select-check:checked').forEach(c => createExpenseRow({ item: c.value })); expenseModal.hide(); isFormDirty = true; saveFormState(); });
 
     setupModalRowClick(productSelectionTbody);
     setupModalRowClick(expenseSelectionTbody);
     setupModalRowClick(competitorProductSelectionTbody);
-    addCompetitorSaleRowBtn?.addEventListener('click', async () => { const c=campaignSelect.value; if(!c){alert('يرجى اختيار نوع الحملة أولاً.');return;} await populateCompetitorProductModal(); competitorProductModal.show(); });
-    competitorProductSearchInput?.addEventListener('input', () => { const q=competitorProductSearchInput.value.toLowerCase().trim(); competitorProductSelectionTbody.querySelectorAll('tr').forEach(r => r.style.display=r.cells[1].textContent.toLowerCase().includes(q)?'':'none'); });
+    addCompetitorSaleRowBtn?.addEventListener('click', async () => { await populateCompetitorProductModal(); competitorProductModal.show(); });
     addSelectedCompetitorProductsBtn?.addEventListener('click', () => { competitorProductSelectionTbody.querySelectorAll('.competitor-product-select-check:checked').forEach(c => createCompetitorSaleRow({product:c.value})); competitorProductModal.hide(); isFormDirty=true; saveFormState(); });
     
+    const syncEditSubmitButton = (labelHtml, isDisabled = false) => {
+        const btn = document.getElementById('mainReportSubmitBtn') || mainSubmitBtn;
+        if (!btn) return;
+        btn.style.display = 'inline-block';
+        btn.style.visibility = 'visible';
+        btn.style.opacity = '1';
+        btn.classList.remove('d-none');
+        btn.disabled = Boolean(isDisabled);
+        if (labelHtml) btn.innerHTML = labelHtml;
+    };
+
     const initEditMode = (report) => {
         populateSelect(governorateSelect, [...new Set(DB.locations.map(l => l.gov))], report.governorate);
         populateSelect(regionSelect, [...new Set(DB.locations.filter(l => l.gov === report.governorate).map(l => l.region))], report.region);
@@ -1945,8 +2036,8 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
         expensesTableBody.innerHTML = '';
         if (report.expenses) report.expenses.forEach(createExpenseRow);
         updateSaleTotals();
-        mainSubmitBtn.innerHTML = '<i class="fa-solid fa-save"></i> تحديث التقرير';
-        submitAndAddAnotherBtn.style.display = 'none';
+        syncEditSubmitButton('<i class="fa-solid fa-save"></i> تحديث التقرير', false);
+        if (submitAndAddAnotherBtn) submitAndAddAnotherBtn.style.display = 'none';
         setTimeout(() => { isFormDirty = false; }, 200);
     };
 
@@ -2010,7 +2101,7 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
             initEditMode(reportFromState);
             sessionStorage.removeItem(reportToEditKey());
         }
-        mainSubmitBtn.disabled = true;
+        syncEditSubmitButton('<i class="fa-solid fa-save"></i> تحديث التقرير', true);
         document.getElementById('edit-loading')?.remove();
         mainContainer.insertAdjacentHTML('afterbegin', `<div class="alert alert-info text-center p-3" id="edit-loading"><i class="fa-solid fa-spinner fa-spin"></i> مزامنة أحدث بيانات التقرير...</div>`);
         (async () => {
@@ -2020,11 +2111,11 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
                 document.getElementById('edit-loading')?.remove();
                 if (result.status === 'success') {
                     initEditMode(result.report);
-                    mainSubmitBtn.disabled = false;
+                    syncEditSubmitButton('<i class="fa-solid fa-save"></i> تحديث التقرير', false);
                 } else throw new Error(result.message);
             } catch (error) {
                 document.getElementById('edit-loading')?.remove();
-                mainSubmitBtn.disabled = false;
+                syncEditSubmitButton('<i class="fa-solid fa-save"></i> تحديث التقرير', false);
                 if (!reportFromState || reportFromState.id != id) alert(`خطأ في تحميل بيانات التعديل: ${error.message}`);
             }
         })();
@@ -2078,14 +2169,6 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
         const barcode = normalizeBarcode(rawBarcode);
         const status = document.getElementById('expenseBarcodeStatus');
         if (!barcode) return false;
-
-        if (!campaignSelect.value) {
-            status.textContent = 'يرجى اختيار نوع الحملة أولاً.';
-            status.className = 'small mt-2 text-danger';
-            showToast('يرجى اختيار نوع الحملة أولاً.', true);
-            focusExpenseBarcodeInput();
-            return false;
-        }
 
         const product = findExpenseByBarcode(barcode);
         if (!product) {
@@ -2185,10 +2268,6 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
                 showToast(msg, true);
                 return;
             }
-        }
-        if (!campaignSelect.value) {
-            showToast('يرجى اختيار نوع الحملة أولاً.', true);
-            return;
         }
         if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
             const msg = 'الكاميرا تحتاج HTTPS أو localhost.';
@@ -2375,8 +2454,16 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
         if (editId) {
             // الخروج من وضع التعديل لتصبح الشاشة جاهزة لتقرير جديد — دون إعادة تحميل الصفحة.
             editId = '';
+            window.__spaPendingEditId = null;
             sessionStorage.removeItem(reportToEditKey());
         }
+        try {
+            syncEditSubmitButton('<i class="fa-solid fa-paper-plane"></i> إرسال التقرير وإضافة آخر', false);
+            if (submitAndAddAnotherBtn) {
+                submitAndAddAnotherBtn.style.display = '';
+                submitAndAddAnotherBtn.disabled = false;
+            }
+        } catch (eBtn) {}
         resetFullForm();
     });
 
