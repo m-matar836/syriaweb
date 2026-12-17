@@ -37,7 +37,7 @@ async function forceLogout(message) {
     navigateTo('login');
 }
 
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzgfMMkU821pr0i5db40BPRa6LyiydGRnLZpbOSuePP-r5rqdBTuh-Wa2zpm_gXPqvz/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPmkkgX3mLuOw8WeaI8P1yGMbF8vfG5Y_l70EfF12NMrTjoO409713WN9TEeMlOsMD/exec";
 const CACHE_DURATION_MINUTES = 1440;
 // V70: مسودّات المستخدم مربوطة بهويته. لو بقيت بمفتاح واحد لصاحب الجلسة
 // السابقة استعاد مستخدمٌ آخر مسودّة غيره (أو النقطة الأخيرة التي اختارها).
@@ -1612,8 +1612,15 @@ function navigateTo(route) {
 document.addEventListener('click', event => {
     const link = event.target && event.target.closest ? event.target.closest('a[data-route]') : null;
     if (!link || !link.dataset.route || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    // الدوام والسلف المالية مرتبطان بنظام التذاكر الخارجي؛ لا تمررهما عبر SPA router.
+    const route = String(link.dataset.route || '').trim();
+    if (route === 'attendance' || route === 'salary') {
+        event.preventDefault();
+        window.location.assign('https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest');
+        return;
+    }
     event.preventDefault();
-    navigateTo(link.dataset.route);
+    navigateTo(route);
 }, true);
 
 // تهيئة استباقية خفيفة عند تمرير المؤشر أو لمس تبويب لتسريع الفتح الفوري
