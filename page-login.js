@@ -63,7 +63,7 @@ async function handleLoginPage() {
             }
             // الشاشة الأولى حسب الصلاحيات الفعلية فقط (بدون / قراءة / تعديل).
             // لا نفتح صفحة غير ممنوحة حتى لو كان الدور الافتراضي يسمح بها.
-            if (isPromoterAccount(loginResult.user)) {
+                        if (isPromoterAccount(loginResult.user)) {
     window.location.href = 'https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest';
 } else {
     const homeRoute = (typeof homeRouteForUser === 'function')
@@ -113,4 +113,3 @@ async function handleLoginPage() {
 
 // V58: تسجيل شاشة الدخول في موجه الـ SPA — تُنفَّذ handleLoginPage عند أول فتح.
 if (typeof registerView === 'function') registerView('login', handleLoginPage);
-
