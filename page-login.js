@@ -63,10 +63,15 @@ async function handleLoginPage() {
             }
             // الشاشة الأولى حسب الصلاحيات الفعلية فقط (بدون / قراءة / تعديل).
             // لا نفتح صفحة غير ممنوحة حتى لو كان الدور الافتراضي يسمح بها.
-            const homeRoute = (typeof homeRouteForUser === 'function')
-                ? homeRouteForUser(loginResult.user)
-                : (isPromoterAccount(loginResult.user) ? 'attendance' : 'reports');
-            navigateTo(homeRoute);
+            if (isPromoterAccount(loginResult.user)) {
+    window.location.href = 'https://ticketsystem.hamwi-int.com:8443/Templates.do?module=serviceRequest';
+} else {
+    const homeRoute = (typeof homeRouteForUser === 'function')
+        ? homeRouteForUser(loginResult.user)
+        : 'reports';
+
+    navigateTo(homeRoute);
+}
             // V69: إشعار المرفوضات يظهر عند فتح الحساب بعد الدخول (تقرير/دوام/حركة مادة مرفوضة).
             // V73: لكن ليس قبل بيانات الشاشة الأولى. الإشعاران معاً يطلبان 7 ردود
             // من Apps Script، وكانا يُطلقان هنا فيتزاحمان مع الطلبات التي ينتظرها
