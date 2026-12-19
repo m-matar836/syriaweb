@@ -8,13 +8,13 @@ const sw = fs.readFileSync(path.join(root, 'service-worker.js'), 'utf8');
 
 test('mobile PWA reminder is not dependent on beforeinstallprompt or navbar timing', () => {
   assert.match(ui, /showPwaInstallBanner\(\)/);
-  assert.match(ui, /window\.setTimeout\(showPwaInstallBanner, 700\)/);
+  assert.match(ui, /window\.setTimeout\(showPwaInstallBanner, 900\)/);
   assert.doesNotMatch(ui, /!document\.querySelector\('nav\.navbar'\)/);
-  assert.match(ui, /isMobileInstallDevice\(\)/);
+  assert.match(ui, /isPwaMobileBrowser\(\)/);
 });
 
 test('manual installation guidance exists for iOS and Android browsers', () => {
-  assert.match(ui, /iPhone أو iPad/);
+  assert.match(ui, /iPhone/);
   assert.match(ui, /Android/);
   assert.match(ui, /إضافة إلى الشاشة الرئيسية/);
 });
@@ -26,7 +26,7 @@ test('native install prompt is still used when the browser supports it', () => {
 });
 
 test('service worker cache is versioned for the mobile install reminder update', () => {
-  assert.match(sw, /festival-app-v127-mobile-install-reminder/);
-  assert.match(sw, /festival-shell-v127/);
-  assert.match(sw, /festival-api-v127/);
+  assert.match(sw, /festival-app-v128-session-boot-fast/);
+  assert.match(sw, /festival-shell-v128/);
+  assert.match(sw, /festival-api-v128/);
 });

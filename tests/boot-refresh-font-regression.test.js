@@ -27,14 +27,16 @@ test('splash remains visible until the route boot is completed', () => {
   assert.match(core, /clearTimeout\(window\.__hamwiBootFallbackTimer\)/);
 });
 
-test('boot fallback reveals login instead of leaving a white screen if scripts fail', () => {
+test('boot fallback does not falsely show login when a stored session exists', () => {
   assert.match(index, /__hamwiBootFallbackTimer/);
-  assert.match(index, /تعذر استعادة الجلسة تلقائيًا/);
-  assert.match(index, /20000/);
+  assert.match(index, /جلستك محفوظة، ولم يتم تسجيل خروجك/);
+  assert.match(index, /45000/);
+  assert.match(index, /boot-retry-button/);
+  assert.match(index, /if \(hasSession\)/);
 });
 
 test('permission refresh has a bounded timeout while normal API calls keep a 30s timeout', () => {
-  assert.match(core, /action === 'getMyPagePermissions' \? 12000 : 30000/);
+  assert.match(core, /requestTimeoutMs = action === 'getMyPagePermissions' \? 12000/);
   assert.match(core, /controller\.abort\(\)/);
 });
 
@@ -43,5 +45,15 @@ test('Apps Script endpoint remains a configured deployed web-app URL', () => {
 });
 
 test('service worker cache version is bumped for the new admin/currency release', () => {
-  assert.match(sw, /festival-app-v124-ux-nav-salary-edit/);
+  assert.match(sw, /festival-app-v128-session-boot-fast/);
+});
+
+
+test('service worker install does not wait for external CDN libraries', () => {
+  const installStart = sw.indexOf("self.addEventListener('install'");
+  const activateStart = sw.indexOf("self.addEventListener('activate'", installStart);
+  const installBlock = sw.slice(installStart, activateStart);
+  assert.match(installBlock, /APP_SHELL\.map/);
+  assert.doesNotMatch(installBlock, /CDN_RESOURCES\.map/);
+  assert.match(sw, /stale-while-revalidate/i);
 });

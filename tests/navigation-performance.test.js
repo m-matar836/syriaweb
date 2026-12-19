@@ -11,9 +11,9 @@ test('page permissions are refreshed in the background without returning early f
   const end = core.indexOf('// طبّع المسار قبل الرسم', start);
   assert.ok(start >= 0 && end > start, 'permission refresh block should exist');
   const block = core.slice(start, end);
-  assert.match(block, /ensurePagePermissionsFresh\(user\)/);
+  assert.match(block, /ensurePagePermissionsFresh\(user, \{ force: false \}\)/);
   assert.match(block, /pendingPermissionRoute/);
-  assert.doesNotMatch(block, /\n\s*return;\s*$/m, 'navigation must not wait for the permissions request');
+  assert.doesNotMatch(block, /await\s+ensurePagePermissionsFresh/, 'navigation must not wait for the permissions request');
 });
 
 test('revisiting a mounted page uses a per-route cooldown instead of refreshing every tab click', () => {
