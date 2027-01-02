@@ -1479,6 +1479,49 @@ function getManagerTeamIds(requesterId) {
   return Array.from(idSet);
 }
 
+/**
+ * للمدير الذي يعمل أيضاً كـ «مسؤول جرد»: قائمة الفريق وحدها لا تضم مديره/مشرفه.
+ * نضيف سلسلة المدراء للأعلى (عمود mgr) حتى تُملأ خانة المشرف في التقارير.
+ */
+function getManagerAncestorIds_(requesterId) {
+  const users = getUsersLite();
+  const id = String(requesterId || '').trim();
+  if (!id || !users.length) return [];
+  let me = users.find(u => String(u.id) === id);
+  if (!me) {
+    const nid = normalizeName_(id);
+    me = users.find(u => u.nname === nid || u.nusername === nid);
+  }
+  if (!me) return [];
+  const byName = {};
+  users.forEach(u => {
+    if (u.nname) byName[u.nname] = u;
+  });
+  const ids = [];
+  const seen = new Set();
+  let mgrKey = normalizeName_(me.mgr);
+  let hops = 0;
+  while (mgrKey && hops < 25) {
+    if (seen.has(mgrKey)) break;
+    seen.add(mgrKey);
+    const mgr = byName[mgrKey];
+    if (!mgr) break;
+    if (mgr.id) ids.push(String(mgr.id));
+    mgrKey = normalizeName_(mgr.mgr);
+    hops++;
+  }
+  return ids;
+}
+
+/** فريق المدير + سلسلة المشرفين/المدراء فوقه (للعرض المحلي في الواجهة فقط). */
+function getManagerVisibleEmployeeIds_(requesterId) {
+  const set = new Set((getManagerTeamIds(requesterId) || []).map(String));
+  (getManagerAncestorIds_(requesterId) || []).forEach(function (id) {
+    if (id) set.add(String(id));
+  });
+  return set;
+}
+
 // يحدد معرّفات المستخدمين التي يحق لصاحب الطلب رؤية بياناتهم.
 // يعيد null إذا كانت الصلاحية شاملة (admin)، أو مصفوفة معرّفات محصورة (manager/user).
 function getTeamMemberIds(requesterId, requesterRole) {
@@ -1563,7 +1606,7 @@ function getInitialData(forceRefresh, emp) {
     const cachedData = cacheGetChunked_(cacheKey);
     if (cachedData) {
       if (emp && String(emp.systemRole || '').trim().toLowerCase() === 'manager' && Array.isArray(cachedData.employees)) {
-        const teamSet = new Set((getManagerTeamIds(String(emp.id || '')) || []).map(String));
+        const teamSet = getManagerVisibleEmployeeIds_(String(emp.id || ''));
         return Object.assign({}, cachedData, { employees: cachedData.employees.filter(x => teamSet.has(String(x.id || ''))) });
       }
       return cachedData;
@@ -1645,7 +1688,7 @@ function getInitialData(forceRefresh, emp) {
     clearInitialDataCache_();
   }
   if (emp && String(emp.systemRole || '').trim().toLowerCase() === 'manager' && Array.isArray(initialData.employees)) {
-    const teamSet = new Set((getManagerTeamIds(String(emp.id || '')) || []).map(String));
+    const teamSet = getManagerVisibleEmployeeIds_(String(emp.id || ''));
     return Object.assign({}, initialData, { employees: initialData.employees.filter(x => teamSet.has(String(x.id || ''))) });
   }
   return initialData;

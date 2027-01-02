@@ -712,7 +712,8 @@ expenses: Array.from(expensesTableBody.querySelectorAll('tr')).map(r => ({
             $('#coordinator').val(state.coordinator || '').trigger('change');
             // inventoryDependency can set a default supervisor; restore the user's
             // actual value afterwards so manual changes also survive app closure.
-            if (supervisorInput && state.supervisor !== undefined) supervisorInput.value = state.supervisor || '';
+            if (supervisorInput && state.supervisor) supervisorInput.value = state.supervisor;
+            else if (typeof syncSupervisorFromInventory === 'function') syncSupervisorFromInventory();
             if (state.governorate) {
                 $('#governorate').val(state.governorate).trigger('change');
                 if (state.region) {
@@ -1634,7 +1635,11 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
             reportData.submissionToken = submissionToken;
             reportData.createdAt = editId ? originalCreatedAt : new Date().toLocaleString('ar-EG');
             reportData.promoters = [reportData.promoter1, reportData.promoter2, reportData.promoter3, reportData.promoter4].filter(p => p && p !== 'غير محدد');
-            reportData.supervisor = supervisorInput.value;
+            reportData.supervisor = String(supervisorInput.value || '').trim();
+            if (!reportData.supervisor && reportData.inventoryDependency && typeof findSupervisorUpChain === 'function') {
+                reportData.supervisor = findSupervisorUpChain(reportData.inventoryDependency) || '';
+                if (supervisorInput && reportData.supervisor) supervisorInput.value = reportData.supervisor;
+            }
             reportData.participants = [...new Set([reportData.coordinator, reportData.inventoryDependency, reportData.supervisor, ...reportData.promoters].filter(Boolean))];
 
             if (editId) {
@@ -2068,23 +2073,25 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
     
     $('#governorate').on('change', () => { const s = $('#governorate').val(); populateSelect(regionSelect, [...new Set(DB.locations.filter(l => l.gov === s).map(l => l.region))]); populateSelect(marketSelect, []); });
     $('#region').on('change', () => { const s = $('#region').val(); populateSelect(marketSelect, [...new Set(DB.locations.filter(l => l.region === s).map(l => l.market))]); });
-    // المشرف = أول مدير في سلسلة mgr منصبه «مشرف» (وليس المدير المباشر دائماً).
+    // المشرف = أول مدير في سلسلة mgr منصبه «مشرف».
+    // ملاحظة: إذا كان مسؤول الجرد نفسه role=manager فبدون تضمين سلسلة المدراء للأعلى
+    // في getInitialData لن يظهر المشرف في DB.employees ويفشل البحث — أُصلح في Code.gs.
+    const normalizePersonKey_ = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
     const findSupervisorUpChain = (employeeName) => {
         if (!employeeName || !DB || !Array.isArray(DB.employees)) return '';
         const byName = new Map();
         DB.employees.forEach((e) => {
             const n = String(e && e.name || '').trim();
-            if (n) byName.set(n.toLowerCase(), e);
+            if (n) byName.set(normalizePersonKey_(n), e);
         });
-        let cursor = byName.get(String(employeeName).trim().toLowerCase());
+        let cursor = byName.get(normalizePersonKey_(employeeName));
         if (!cursor) return '';
         const seen = new Set();
-        // نبدأ من المدير المباشر ثم نصعد في التسلسل
         let mgrName = String(cursor.mgr || '').trim();
         let hops = 0;
         while (mgrName && hops < 25) {
-            const key = mgrName.toLowerCase();
-            if (seen.has(key)) break;
+            const key = normalizePersonKey_(mgrName);
+            if (!key || seen.has(key)) break;
             seen.add(key);
             const mgrEmp = byName.get(key);
             if (!mgrEmp) break;
@@ -2095,10 +2102,16 @@ methodSelect?.addEventListener('change', () => { isFormDirty = true; saveFormSta
         }
         return '';
     };
-    $('#inventoryDependency').on('change', function() {
-        const s = $(this).val();
-        supervisorInput.value = s ? findSupervisorUpChain(s) : '';
+    const syncSupervisorFromInventory = () => {
+        if (!supervisorInput) return;
+        const s = String($('#inventoryDependency').val() || '').trim();
+        supervisorInput.value = s ? (findSupervisorUpChain(s) || '') : '';
+    };
+    $('#inventoryDependency').on('change select2:select', function() {
+        syncSupervisorFromInventory();
     });
+    setTimeout(syncSupervisorFromInventory, 0);
+    setTimeout(syncSupervisorFromInventory, 500);
     $('#campaign').on('change', function() { salesTableBody.innerHTML = ''; expensesTableBody.innerHTML = ''; if (competitorSalesTableBody) competitorSalesTableBody.innerHTML = ''; updateCompetitorSalesVisibility(); updateSaleTotals(); const bi = document.getElementById('barcodeInput'); if (bi) bi.value = ''; const bs = document.getElementById('barcodeStatus'); if (bs) bs.textContent = ''; focusBarcodeInput(); });
     
     // const updatePhoneNumberRequirement = () => {
